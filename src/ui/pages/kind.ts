@@ -1,16 +1,17 @@
-import { copyPmf, LUCK_LABEL, luckTier, setOf, WEAPON_PITY_SETS, type AnalyzedPull, type Analysis, type BannerSummary, type LuckTier } from '../../domain/analyze';
+import { copyPmf, LUCK_LABEL, luckTier, setOf, sixGuarantee, WEAPON_PITY_SETS, type AnalyzedPull, type Analysis, type BannerSummary, type LuckTier, type SixGuarantee } from '../../domain/analyze';
 import { bannerArtUrl, canonicalPoolId, CATEGORY_LABEL, assetUrl, EF_ASSETS, itemIconUrl, lookupBanner, patchOf } from '../../domain/banners';
 import { sixTintFor, tintFor } from '../tint';
 import { luckGraph, tip, tipNote, tipRow } from '../charts';
 import { bannerEnded, poolStarts, unpulledBanners, type CatalogBanner } from '../../domain/catalog';
 import { SERVER_LABEL, timeOn, type Schedule, type Server } from '../../domain/schedule';
 import type { BannerDb, Kind } from '../../domain/types';
-import { badge, heat, icon, layeredArt, stars, withStars, itemImg, metric, metrics, pageHeader, toggleGroup, emptyState } from '../components';
+import { badge, heat, icon, layeredArt, stars, withStars, itemImg, metric, metrics, pageHeader, emptyState } from '../components';
 import { fmtDate, fmtInt, html, raw, type Html } from '../html';
 import { bannerHref, infoHref, ownedOf, pullsTabs, slugsOf } from './info';
 import { state } from '../../state';
 import { MAX_COPIES } from '../../domain/owned';
 import { nameSlug, wikiId } from '../../domain/wiki';
+import { arrangeStrip, LANE_ICON, laneTitle } from '../../domain/sixStrip';
 
 /** Operators / Arsenal: list of banners, and a page per banner with its pull history. */
 
@@ -162,11 +163,11 @@ export function rateUpChip(b: BannerSummary): Html {
 // List page
 // ---------------------------------------------------------------------------
 
-/** Pages whose 6★ history is showing every row (each starts at two). */
-const sixOpen = new Set<Kind>();
-export function toggleSixStrip(kind: Kind): boolean {
-  if (sixOpen.delete(kind)) return false;
-  sixOpen.add(kind);
+/** The 6★ history containers showing every row (`<kind>:<category>`; each starts at two rows). */
+const sixOpen = new Set<string>();
+export function toggleSixStrip(box: string): boolean {
+  if (sixOpen.delete(box)) return false;
+  sixOpen.add(box);
   return true;
 }
 
@@ -177,6 +178,8 @@ interface TokenEntry {
   ts: number;
   seq: number;
   bannerName: string;
+  /** The banner's pool (canonical), for grouping the strip by banner. */
+  poolId: string;
   /** The banner's pull count when it came (null if that pull isn't in the history). */
   at: number | null;
   estimated: boolean;
@@ -216,7 +219,7 @@ function tokensOf(a: Analysis, kind: Kind): TokenEntry[] {
       // A listed Token comes with the pull that earned it: the banner's last pull up to it.
       const b = x.pull ? null : a.banners.find((y) => canonicalPoolId(y.poolId) === canonicalPoolId(x.poolId));
       const before = b?.pulls.filter((p) => p.ts < x.ts || (p.ts === x.ts && p.seq <= x.seq)).at(-1);
-      out.push({ id, name: names.get(wikiId(id)) ?? (kind === 'char' ? 'Operator' : 'Weapon'), ts: x.ts, seq: x.seq, bannerName: x.bannerName, at: (x.pull ?? before)?.bannerPull ?? null, estimated: !!x.estimated, copy: x.copy });
+      out.push({ id, name: names.get(wikiId(id)) ?? (kind === 'char' ? 'Operator' : 'Weapon'), ts: x.ts, seq: x.seq, bannerName: x.bannerName, poolId: canonicalPoolId(x.poolId), at: (x.pull ?? before)?.bannerPull ?? null, estimated: !!x.estimated, copy: x.copy });
     }
   }
   return out;
@@ -227,9 +230,10 @@ function tokensOf(a: Analysis, kind: Kind): TokenEntry[] {
  * rate-ups outlined. Weapons that dropped in the same set of ten share one
  * box (as their pins share one oval on the banner's ruler). Operators'
  * Tokens are listed among them, with the banner pull that earned them. Two
- * rows until opened.
+ * rows until opened. Banner types each have their own container, and each
+ * banner's tiles sit together on a tinted panel (domain/sixStrip.ts).
  */
-export function sixStrip(kind: Kind, a: Analysis): Html {
+export function sixStrip(kind: Kind, a: Analysis, withSwitch = false, grouped = true): Html {
   // Newest first; pulls from one ten-pull share a time, so their order breaks the tie.
   const sixes = a.sixStars.filter((x) => x.kind === kind).sort((x, y) => y.ts - x.ts || y.seq - x.seq);
   if (!sixes.length) return html``;
@@ -244,7 +248,6 @@ export function sixStrip(kind: Kind, a: Analysis): Html {
     else groups.push([x]);
   }
   const max = kind === 'char' ? 80 : WEAPON_PITY_SETS;
-  const open = sixOpen.has(kind);
   // The one-time shimmer (banners.css six-shimmer): only a rate-up tile gets
   // the diagonal light band across its portrait; other tiles don't shimmer.
   // The band ripples down the strip
@@ -259,21 +262,25 @@ export function sixStrip(kind: Kind, a: Analysis): Html {
   ]
     .sort((x, y) => y.ts - x.ts || y.seq - x.seq)
     .map((it) => ({ ...it, win: it.g ? winOf(it.g) : false }));
-  return html`<div class="section six-section${open ? ' open' : ''}" data-kind="${kind}">
-    <div class="section-head">
-      <h2 class="heading-20">${withStars('6★ history')}</h2>
-      <div class="row">
-        <button class="btn tertiary sm six-toggle" data-action="six-strip" aria-expanded="${String(open)}">${open ? 'Show less' : 'Show all'}</button>
-      </div>
-    </div>
-    <div class="six-strip">
-      ${items.map(({ g, t, win }) => {
+  // One container per banner type, each banner's tiles together in a tinted panel (domain/sixStrip.ts).
+  const boxes = arrangeStrip(items, (it) => ({ kind, poolId: it.g ? it.g[0].poolId : it.t!.poolId, ts: it.ts, seq: it.seq }));
+  // A banner's rate-up picture, for the colour of the portrait's ring and of the banner's panel.
+  const tintOf = (g: AnalyzedPull[]) => {
+    const up = g.find((x) => x.isRateUp);
+    const byOperator = g[0].kind === 'char' && /^(?:special|rerun_chr)_/.test(g[0].poolId);
+    const url = up ? (up.kind === 'weap' ? itemIconUrl('weap', up.itemId) : byOperator ? itemIconUrl('char', up.itemId) : bannerArtUrl(up.poolId)) : null;
+    return { up, byOperator, url, known: url ? sixTintFor(url) : null };
+  };
+  // Set below once the view is known (the tiles are built after): ungrouped tiles show their pity counter.
+  let flat = false;
+  const tile = ({ g, t, win }: (typeof items)[number], pool: string): Html => {
+        // data-banner: the tile's banner (its pool, canonical).
         if (t) {
           // Arsenal counts in sets of ten.
           const n = t.at == null ? null : kind === 'weap' ? setOf(t.at) : t.at;
           const at = n != null ? `${n}${t.estimated ? ' (estimated)' : ''}` : 'Not in your history';
           const name = kind === 'char' ? `${t.name}'s Token` : `${t.name} (rate-up copy)`;
-          return html`<a class="six-item token" href="${infoHref(kind, t.id)}" data-tip="${tip(name, [tipRow('Banner', t.bannerName), ...(t.ts ? [tipRow('Date', fmtDate(t.ts, true))] : []), tipRow(kind === 'weap' ? 'Set' : 'Pull', at)])}" aria-label="${name}"><span class="six-art">${itemImg(kind, t.id, 'six-portrait')}${sixTag(t.copy, false)}</span><span class="six-pity">${kind === 'char' ? TOKEN_GLYPH : icon('redeem')}${n ?? '–'}</span></a>`;
+          return html`<a class="six-item token" data-banner="${pool}" data-k="t:${t.id}|${t.ts}|${t.seq}" href="${infoHref(kind, t.id)}" data-tip="${tip(name, [tipRow('Banner', t.bannerName), ...(t.ts ? [tipRow('Date', fmtDate(t.ts, true))] : []), tipRow(kind === 'weap' ? 'Set' : 'Pull', at)])}" aria-label="${name}"><span class="six-art">${itemImg(kind, t.id, 'six-portrait')}${sixTag(t.copy, false)}</span><span class="six-pity">${kind === 'char' ? TOKEN_GLYPH : icon('redeem')}${n ?? '–'}</span></a>`;
         }
         g = g!;
         const p = g[0];
@@ -281,19 +288,52 @@ export function sixStrip(kind: Kind, a: Analysis): Html {
         // Headhunting, the weapon's own for Arsenal (as the cards glow).
         // Chartered banners (one rate-up) glow in the operator's colour; Joint ones in their art's.
         // A shared box takes its rate-up's.
-        const up = g.find((x) => x.isRateUp);
-        const byOperator = p.kind === 'char' && /^(?:special|rerun_chr)_/.test(p.poolId);
-        const tintUrl = up ? (up.kind === 'weap' ? itemIconUrl('weap', up.itemId) : byOperator ? itemIconUrl('char', up.itemId) : bannerArtUrl(up.poolId)) : null;
-        const known = tintUrl ? sixTintFor(tintUrl) : null;
-        const title = (x: AnalyzedPull) => tip(x.name, [...(x.isRateUp ? [tipRow('Result', 'Rate-up')] : []), tipRow('Banner', x.bannerName), tipRow('Date', fmtDate(x.ts, true))]);
+        const { up, byOperator, url: tintUrl, known } = tintOf(g);
+        // Which paid pull of its banner it was (Arsenal: which set; a shared set's tiles are all one set),
+        // the number on every tile with a pull, whatever the banner's rate-up guarantee is doing.
+        const banner = a.banners.find((b) => b.kind === p.kind && b.poolId === p.poolId);
+        const unit = p.kind === 'weap' ? 'set' : 'pull';
+        const pullNo = (x: AnalyzedPull): number | null => (x.bannerPull == null ? null : p.kind === 'weap' ? setOf(x.bannerPull) : x.bannerPull);
+        const no = pullNo(p);
+        // The banner's rate-up guarantee, for the hover tip's Guarantee row.
+        const guarOf = (x: AnalyzedPull): SixGuarantee => (banner ? sixGuarantee(banner, x) : { state: 'none' });
+        const tipRows = (x: AnalyzedPull): string[] => {
+          if (x.pity === null) return [];
+          const s = guarOf(x);
+          const text =
+            s.state === 'running'
+              ? s.reached
+                ? `Reached at ${unit} ${s.at}`
+                : `${unit === 'set' ? 'Set' : 'Pull'} ${s.at} of ${s.max}`
+              : s.state === 'used'
+                ? `Used at ${unit} ${s.at}`
+                : 'None on this banner';
+          const pityMax = banner?.pity.max ?? max;
+          const n = pullNo(x);
+          return [...(n === null ? [] : [tipRow(unit === 'set' ? 'Banner set' : 'Banner pull', String(n))]), tipRow('Guarantee', text), tipRow('Pity', `${x.pity}/${pityMax}${p.kind === 'weap' ? ' sets' : ''}`, heat(x.pity, max))];
+        };
+        const title = (x: AnalyzedPull) =>
+          tip(x.name, [...(x.isRateUp ? [tipRow('Result', 'Rate-up')] : []), tipRow('Banner', x.bannerName), tipRow('Date', fmtDate(x.ts, true)), ...tipRows(x)]);
         const style = known ? `--six-tint:${known}` : '';
         const tintAttrs = html`${tintUrl ? html`data-six-tint="${tintUrl}" data-six-tint-kind="${p.kind === 'weap' ? 'weap' : byOperator ? 'op' : 'art'}"` : ''}${tintUrl && style ? ' ' : ''}${style ? html`style="${style}"` : ''}`;
         const cls = `six-item${up ? ' rateup' : ''}${win ? ' win' : ''}`;
         // Names the tile for sixShimmerCarry: a redraw rebuilds it, and its sweep carries on from where it was.
         const winAttr = win ? html` data-win="${g.map((x) => x.itemId).join('|')}"` : '';
-        const pity = html`<span class="six-pity">${p.pity === null ? html`<i class="free"></i>Free` : html`<i style="background:${heat(p.pity, max)}"></i>${p.pity}`}</span>`;
+        // Under the portrait: the pity as a heat-coloured dot (its number is only in the hover tip),
+        // followed by the banner pull (Arsenal: set) it was; ungrouped (no banner panels) the pity counter instead
+        // (toward the hard pity). Free keeps its label.
+        const shown = flat ? p.pity : no;
+        // The dot's heat: ungrouped it follows the pity (toward the hard pity); grouped it follows the banner pull
+        // (Arsenal: set) toward that banner's rate-up guarantee (120 pulls; the 8th set), where it has one, else the pity.
+        const dot = !flat && no !== null && banner?.guarantee ? heat(no, banner.guarantee.max) : heat(p.pity ?? 0, max);
+        const pity =
+          p.pity === null
+            ? html`<span class="six-pity"><i class="free"></i>Free</span>`
+            : shown === null
+              ? html`<span class="six-pity"><i style="background:${dot}"></i></span>`
+              : html`<span class="six-pity num"><i style="background:${dot}"></i><b class="six-num">${shown}</b></span>`;
         // Portraits open that operator's or weapon's info page.
-        if (g.length === 1) return html`<a class="${cls}" href="${infoHref(p.kind, p.itemId)}" data-tip="${title(p)}" aria-label="${p.name}" ${tintAttrs}${winAttr}><span class="six-art">${itemImg(p.kind, p.itemId, 'six-portrait')}${sixTag(copies.get(p), p.isRateUp)}</span>${pity}</a>`;
+        if (g.length === 1) return html`<a class="${cls}" data-banner="${pool}" data-k="${p.itemId}|${p.ts}|${p.seq}" href="${infoHref(p.kind, p.itemId)}" data-tip="${title(p)}" aria-label="${p.name}" ${tintAttrs}${winAttr}><span class="six-art">${itemImg(p.kind, p.itemId, 'six-portrait')}${sixTag(copies.get(p), p.isRateUp)}</span>${pity}</a>`;
         // Its outline: the rate-up's colour around the rate-up, the usual outline around the rest, blending between.
         const step = 100 / g.length;
         const blend = Math.min(10, step / 3);
@@ -303,12 +343,59 @@ export function sixStrip(kind: Kind, a: Analysis): Html {
             return `${c} ${(i ? i * step + blend : 0).toFixed(1)}%, ${c} ${(i < g.length - 1 ? (i + 1) * step - blend : 100).toFixed(1)}%`;
           })
           .join(', ');
-        return html`<div class="${cls} shared" data-tip="${g.map(title).join('')}" ${tintAttrs}${winAttr}>
+        return html`<div class="${cls} shared" data-banner="${pool}" data-k="${p.itemId}|${p.ts}|${p.seq}" data-tip="${g.map(title).join('')}" ${tintAttrs}${winAttr}>
           <span class="six-heads" style="--ring: linear-gradient(90deg, ${ring})"><span class="six-heads-in">${g.map((x) => html`<a class="six-art" href="${infoHref(x.kind, x.itemId)}" aria-label="${x.name} info">${itemImg(x.kind, x.itemId, 'six-portrait')}${sixTag(copies.get(x), x.isRateUp)}</a>`)}</span></span>
           ${pity}
         </div>`;
-      })}
+  };
+  // A group is one banner's tiles on a panel tinted with the banner's colour (banners.css .six-run, --run-c: the
+  // rate-up picture's tint when it's known, else painted later by tint.ts from data-run-tint; grey without one).
+  const group = (r: (typeof boxes)[number]['groups'][number]): Html => {
+    const url = r.items.map((it) => (it.g ? tintOf(it.g) : null)).find((x) => x?.url)?.url ?? null;
+    const known = url ? sixTintFor(url) : null;
+    return html`<div class="six-run" data-banner="${r.banner}"${url ? html` data-run-tint="${url}"` : ''}${known ? html` style="--run-c:${known}"` : ''}>${r.items.map((it) => tile(it, r.banner))}</div>`;
+  };
+  // A row per kind of banner (Chartered; Basic with New Horizons and the other no-guarantee pools; ...), no title or outline
+  // (its types are its accessible label), each with its type's icon in the gutter left of it (domain/sixStrip.ts LANE_ICON: a
+  // CSS mask of ef-assets icons/banner-types/<file>.png in the muted text colour). A row of more than two lines ends line 2
+  // with a "+N" tile (open: a "Show less" tile after its last tile), placed by measuring (ui/sixMore.ts, from markOverflow).
+  // The "Group" switch in the heading (list pages only, setting groupSix, default off): on, each banner's tiles sit together on
+  // its panel and the number is the banner pull; off, no panels, every row's tiles newest first and the number is the pity
+  // counter. Home's strip is always the grouped one and has no switch.
+  const typed = boxes.filter((b) => LANE_ICON[b.lane]);
+  flat = withSwitch && !grouped;
+  const groupSwitch = withSwitch
+    ? html`<label class="banner-scope copy-14"><input type="checkbox" class="switch" data-setting="groupSix" ${raw(grouped ? 'checked' : '')} />Group</label>`
+    : '';
+  const maskUrl = (b: (typeof boxes)[number]): string => `url(${EF_ASSETS}/icons/banner-types/${LANE_ICON[b.lane]}.png)`;
+  const row = (key: string, name: string, strip: Html, mark: Html | '' = ''): Html => {
+    const open = sixOpen.has(key);
+    return html`<div class="six-box${open ? ' open' : ''}" data-box="${key}" role="group" aria-label="${name}">
+      <div class="six-body">${mark}${strip}</div>
+    </div>`;
+  };
+  const rows = boxes.map((b) => {
+    const name = laneTitle(b.lane, b.categories);
+    const mark = LANE_ICON[b.lane] ? html`<span class="six-row-icon" data-lane="${b.lane}" role="img" aria-label="${name}" title="${name}" style="--six-type: ${maskUrl(b)}"></span>` : '';
+    // Ungrouped, a row shares its banner types without mixing them: each type (Basic, New Horizons, Joint, other) is its own
+    // run, newest first, with a clear gap between runs (no panels to say where one ends).
+    const flatRuns = b.categories.map(
+      (c) =>
+        html`<div class="six-flat-run" data-type="${c}">${b.groups
+          .filter((r) => r.category === c)
+          .flatMap((r) => r.items.map((it) => ({ it, banner: r.banner })))
+          .sort((x, y) => y.it.ts - x.it.ts || y.it.seq - x.it.seq)
+          .map(({ it, banner }) => tile(it, banner))}</div>`,
+    );
+    const strip = flat ? html`<div class="six-strip chrono">${flatRuns}</div>` : html`<div class="six-strip">${b.groups.map((r) => group(r))}</div>`;
+    return row(`${kind}:${b.lane}`, name, strip, mark);
+  });
+  return html`<div class="section six-section" data-kind="${kind}">
+    <div class="section-head">
+      <h2 class="heading-20">${withStars('6★ history')}</h2>
+      ${groupSwitch}
     </div>
+    <div class="six-boxes${typed.length ? ' has-icons' : ''}${flat ? ' flat' : ''}">${rows}</div>
   </div>`;
 }
 
@@ -399,6 +486,8 @@ export interface ListOptions {
   server: Server;
   /** List every banner that has opened, not just the ones pulled on. */
   showAll: boolean;
+  /** The 6★ history's "Group" switch (setting groupSix). */
+  group: boolean;
 }
 
 /**
@@ -528,16 +617,12 @@ export function listPage(kind: Kind, a: Analysis, opts: ListOptions): Html {
         'plain',
       )}
 
-      ${sixStrip(kind, a)}
+      ${sixStrip(kind, a, true, opts.group)}
 
       <div class="section">
         <div class="section-head">
           <h2 class="heading-20">Banners${opts.showAll ? html` <span class="label-13 secondary">${banners.length} of ${list.total} pulled on</span>` : ''}</h2>
-          <div class="row">
-            ${toggleGroup('banner-scope', [['pulled', 'Pulled on'], ['all', 'All banners']], opts.showAll ? 'all' : 'pulled')}
-            <button class="btn tertiary sm" data-action="expand-all" data-value="1">Expand all</button>
-            <button class="btn tertiary sm" data-action="expand-all" data-value="">Collapse all</button>
-          </div>
+          <label class="banner-scope copy-14"><input type="checkbox" class="switch" data-setting="showAllBanners" ${raw(opts.showAll ? 'checked' : '')} />All banners</label>
         </div>
         <div class="banner-list">${list.cards}</div>
       </div>`,
@@ -659,10 +744,6 @@ export function bannerBodyFor(key: string, a: Analysis): Html | null {
 export function setExpanded(key: string, open: boolean): void {
   if (open) expanded.add(key);
   else expanded.delete(key);
-}
-
-export function setAllExpanded(kind: Kind, a: Analysis, open: boolean): void {
-  for (const b of bannersOf(kind, a)) setExpanded(bannerKey(b), open);
 }
 
 /**

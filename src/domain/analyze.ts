@@ -395,6 +395,29 @@ export function copyPmf(b: BannerSummary, copy: number): Float64Array | null {
   });
 }
 
+/**
+ * Where a 6★ stood on its banner's rate-up guarantee (the hover tip's Guarantee
+ * row in the 6★ strip): `running` with the pull (Arsenal: set) it came on, out of 120 (8),
+ * `reached` when the guarantee gave it; `used` when the rate-up was already won
+ * on that banner before it (`at`: that win's pull or set); `none` on banners
+ * without a guarantee (Basic, New Horizons, Joint, other) and for free pulls.
+ * Arsenal counts by set, so a win earlier in the same set still leaves it running.
+ */
+export type SixGuarantee =
+  | { state: 'running'; at: number; max: number; reached: boolean }
+  | { state: 'used'; at: number }
+  | { state: 'none' };
+
+export function sixGuarantee(b: BannerSummary, p: AnalyzedPull): SixGuarantee {
+  if (!b.guarantee || p.bannerPull == null) return { state: 'none' };
+  const weap = b.kind === 'weap';
+  const unit = (n: number) => (weap ? setOf(n) : n);
+  const at = unit(p.bannerPull);
+  const win = b.pulls.find((x) => x.bannerPull != null && unit(x.bannerPull) < at && (x.outcome === 'won' || x.outcome === 'guaranteed'));
+  if (win) return { state: 'used', at: unit(win.bannerPull!) };
+  return { state: 'running', at, max: b.guarantee.max, reached: p.outcome === 'guaranteed' };
+}
+
 /** How a win rate or drop rate compares to what the odds predict. */
 export type LuckTier = 'very-lucky' | 'lucky' | 'average' | 'unlucky' | 'very-unlucky';
 

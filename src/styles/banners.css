@@ -4,6 +4,13 @@
 /* Fixed height, as in the original: art, counters, ruler, then the pull list
    scrolling in whatever room is left. "Expand" grows the card to its full
    height (animated in app.ts); the button hides when the list already fits. */
+/* The Banners header's "All banners" switch (kind.ts; setting showAllBanners). */
+.banner-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
 .banner-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -782,20 +789,74 @@ code {
   background: var(--background-200);
   color: var(--gray-1000);
 }
-.code {
-  position: relative;
+/* Settings' exporter (ui/exporterView.ts): the script left, what each part does right, two boxes that scroll
+   together. Each part (.xs-sec) gets the same height on both sides from the script, so equal scrollTop means
+   aligned parts. Desktop: .xs-panes steps aside (display: contents) and the bar with Copy sits over the code
+   box's top right. Phones: the two boxes in one horizontal scroll-snap row, the bar above them. */
+.xs {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+}
+.xs-panes {
+  display: contents;
+}
+.xs-code {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.xs-text {
+  grid-area: 1 / 2;
+}
+.xs-bar {
+  grid-area: 1 / 1;
+  justify-self: end;
+  align-self: start;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 12px 0 0;
+}
+.xs-switch {
+  display: none;
+}
+.xs-pane {
+  height: 400px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-behavior: auto;
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-border);
   background: var(--background-200);
 }
-.code pre {
+.xs-text {
+  overflow-x: hidden;
+}
+.xs-col {
+  width: max-content;
+  min-width: 100%;
+  padding: 10px 0;
+}
+.xs-text .xs-col {
+  width: auto;
+}
+.xs-sec {
+  padding: 6px 16px;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+.xs-sec.on {
+  background: var(--gray-alpha-200);
+  box-shadow: inset 2px 0 0 var(--gray-700);
+}
+.xs-text .xs-sec:focus-visible {
+  outline-offset: -2px;
+}
+.xs-code pre {
   margin: 0;
-  padding: 16px;
-  max-height: 320px;
-  overflow: auto;
   font: 13px/1.6 var(--font-mono);
 }
-.code pre code {
+.xs-code pre code {
   /* undo the inline-code chip styling inside the block */
   font: inherit;
   padding: 0;
@@ -803,10 +864,18 @@ code {
   background: none;
   box-shadow: none;
 }
-.code .btn {
-  position: absolute;
+.xs-text .xs-in {
+  /* stays in view while the rest of its code scrolls past */
+  position: sticky;
   top: 8px;
-  right: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--gray-900);
+}
+.xs-text b {
+  display: block;
+  color: var(--gray-1000);
+  font-weight: 500;
 }
 
 /* ---------- Settings sections ------------------------------------------- */
@@ -1234,8 +1303,50 @@ code {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
-  .code pre {
-    padding: 48px 12px 12px; /* room for the Copy button */
+  /* The code and its explanations side by side, one at a time: a swipe or the toggle moves between them. */
+  .xs {
+    display: block;
+  }
+  .xs-bar {
+    justify-content: space-between;
+    margin: 0 0 8px;
+  }
+  .xs-switch {
+    display: inline-flex;
+  }
+  .xs-panes {
+    display: flex;
+    gap: 12px;
+    padding: 1px; /* room for the boxes' shadow borders */
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .xs-panes::-webkit-scrollbar {
+    display: none;
+  }
+  .xs-pane {
+    flex: 0 0 100%;
+    height: min(480px, 62vh);
+    scroll-snap-align: center;
+    scroll-snap-stop: always;
+    overscroll-behavior-x: auto;
+    overscroll-behavior-y: contain;
+  }
+  /* Long lines wrap: a sideways scroll inside the code would fight the swipe between the boxes. */
+  .xs-code {
+    overflow-x: hidden;
+  }
+  .xs-col {
+    width: auto;
+    padding: 8px 0;
+  }
+  .xs-sec {
+    padding: 6px 12px;
+  }
+  .xs-code pre {
     font-size: 12px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -1390,26 +1501,162 @@ code {
 }
 
 /* ---------- 6★ history strip -------------------------------------------- */
-.six-strip {
-  /* one row = portrait + gap + pity line */
-  --six-row: 86px;
-  --six-gap: 12px;
+/* One row per kind of banner (kind.ts sixStrip, domain/sixStrip.ts), stacked with spacing alone between them (no
+   outline, no title); a row of more than two lines ends line 2 with a "+N" tile (open: "Show less" after its last tile). */
+.six-boxes {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--six-gap) 10px;
+  flex-direction: column;
+  gap: 24px;
 }
-/* Two rows until Show all; the toggle hides when everything already fits. */
-.six-section:not(.open) .six-strip {
-  /* 6px of slack keeps the 2px hover lift plus the 2px rate-up ring from clipping */
-  max-height: calc(2 * var(--six-row) + var(--six-gap) + 12px);
+/* The "+N" / "Show less" tile (ui/sixMore.ts places it): a tile-sized button, the portrait's size and radius, muted, with
+   the number line's space under it so the row keeps its height. Beyond the two lines, tiles are display: none. */
+.six-hide,
+.six-flat-run:not(:has(> :not(.six-hide))) {
+  display: none !important;
+}
+.six-more {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 64px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gray-900);
+  font: inherit;
+  cursor: pointer;
+}
+.six-more-art {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  background: var(--gray-alpha-200);
+  font: 600 15px/1 var(--font-sans);
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+.six-more-gap {
+  height: 16px;
+}
+.six-more .icon {
+  font-size: 24px;
+}
+.six-more:hover .six-more-art {
+  background: var(--gray-alpha-400);
+  color: var(--gray-1000);
+}
+.six-more:focus-visible {
+  outline: none;
+}
+.six-more:focus-visible .six-more-art {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* Beside panels it lines up with the portraits, not the panel's top. */
+.six-strip:not(.chrono) > .six-more {
+  margin-top: var(--six-pad);
+}
+/* The rare row whose first panel is taller than the collapsed height: pinned to the row's bottom right corner. */
+.six-box:not(.open) .six-strip:has(> .six-more.pin) {
+  position: relative;
+}
+.six-more.pin {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  margin: 0 !important;
+}
+/* The banner-type icons (kind.ts sixStrip, LANE_ICON in domain/sixStrip.ts) are the game's white glyphs (or our own seal)
+   as masks from ef-assets icons/banner-types/ (--six-type; masks have no GitHub fallback), in the secondary text colour so
+   they read on dark and light. Each row has its type's icon (.six-row-icon) in a gutter left of the row, centred on the
+   first panel row's portrait (.has-icons: only when some row has an icon; Arsenal's rows have none). */
+.six-body {
+  position: relative;
+}
+.six-boxes.has-icons .six-body {
+  --six-row-icon: 22px;
+  padding-left: calc(var(--six-row-icon) + 10px);
+}
+.six-row-icon {
+  position: absolute;
+  left: 0;
+  top: calc(8px + (64px - var(--six-row-icon)) / 2); /* the panel's padding + half the portrait beyond the icon */
+  width: var(--six-row-icon);
+  height: var(--six-row-icon);
+  background: var(--gray-900);
+  mask: var(--six-type) center / contain no-repeat;
+  -webkit-mask: var(--six-type) center / contain no-repeat;
+}
+/* Group switch off (kind.ts `flat`): no panels, each row's tiles flowing newest first (the strip as it was before the
+   groupings; two-row height with 6px of slack so the hover lift and a rate-up ring don't clip). A row that holds several
+   banner types (Basic, New Horizons, Joint, other) keeps each as its own run (.six-flat-run), a wide gap between runs
+   standing in for the panels. The row icon centres on the first tile row's portrait (the strip's 6px padding included). */
+.six-strip.chrono {
+  --six-gap: 12px;
+  gap: 12px 36px;
   padding: 6px;
   margin: -6px;
+}
+.six-flat-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 10px;
+  min-width: 0;
+}
+.six-box:not(.open) .six-strip.chrono {
+  max-height: calc(2 * var(--six-row) + var(--six-gap) + 12px);
+}
+.six-boxes.flat .six-row-icon {
+  top: calc(6px + (64px - var(--six-row-icon)) / 2);
+}
+/* Switching the 6★ history's Group switch (ui/sixSwitch.ts): tiles and the rows' icons glide, tiles arrive and leave, over 0.3s. */
+::view-transition-group(*) {
+  animation-duration: 0.3s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.3s;
+}
+/* The tiles of a container: its banners' panels flowing and wrapping. */
+.six-strip {
+  /* one row of tiles = portrait + gap + pity line; a panel row adds its padding */
+  --six-row: 86px;
+  --six-pad: 8px;
+  /* The number line's box (16px) is taller than its digits (about 8px), so the panel's bottom padding is 4px less than its top: the space under the digits then looks the same as the space over the portrait. */
+  --six-pad-b: calc(var(--six-pad) - 4px);
+  --six-gap: 10px;
+  --six-hgap: 10px;
+  --six-inner-gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--six-gap);
+}
+/* A banner's tiles on a rounded panel tinted with the banner's colour (--run-c, the rate-up picture's tint as the
+   tiles' rings use it; painted by tint.ts from data-run-tint when it isn't known yet), grey where the banner has none.
+   The tint fades from strong at the top to a faint floor at the bottom: the floor still shows the panel's edge
+   (groups stay apart) and is light enough for the number line on it. A group wider than the container wraps
+   inside its panel. */
+.six-run {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--six-inner-gap) var(--six-hgap);
+  padding: var(--six-pad) var(--six-pad) var(--six-pad-b);
+  border-radius: 14px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--run-c, var(--gray-500)) 32%, transparent), color-mix(in srgb, var(--run-c, var(--gray-500)) 9%, transparent));
+}
+/* Two lines until the row is opened (its "+N" tile); nothing to clip when everything already fits. */
+.six-box:not(.open) .six-strip {
+  max-height: calc(2 * (var(--six-row) + var(--six-pad) + var(--six-pad-b)) + var(--six-gap));
   overflow: hidden;
 }
-.six-section.fits .six-toggle {
-  display: none;
-}
 .six-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1547,17 +1794,27 @@ code {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  height: 16px;
   font: 500 12px/16px var(--font-sans);
   text-transform: uppercase;
   color: var(--gray-1000);
-}
-.six-pity i.free {
-  background: var(--green);
 }
 .six-pity i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
+}
+.six-pity i.free {
+  background: var(--green);
+}
+/* The line under a tile (kind.ts sixStrip, sixGuarantee): the pity as a
+   heat-coloured dot, its number only in the hover tip. While the banner's
+   banner pull (Arsenal: set) it was, the dot before it, on every tile
+   with a pull (Basic and New Horizons included, and after the rate-up was
+   won). One line inside the tile (64px; 52px on phones). */
+.six-num {
+  /* The line's own type (.six-pity: 500 12px/16px), as the pity number was: not the <b>'s bold, not larger. */
+  font: inherit;
 }
 /* The per-tile one-time sweep (kind.ts sixStrip: .win on a rate-up tile): the
    same diagonal light band as the strip's old sweep, across each tile's own
@@ -1623,16 +1880,47 @@ code {
   }
 }
 @media (max-width: 640px) {
+  .six-boxes {
+    gap: 20px;
+  }
   .six-strip {
     --six-row: 74px;
+    --six-pad: 6px;
+    --six-gap: 8px;
+    --six-hgap: 8px;
+    --six-inner-gap: 10px;
+  }
+  .six-boxes.has-icons .six-body {
+    --six-row-icon: 16px;
+    padding-left: calc(var(--six-row-icon) + 6px);
+  }
+  .six-row-icon {
+    top: calc(6px + (52px - var(--six-row-icon)) / 2);
+  }
+  .six-boxes.flat .six-row-icon {
+    top: calc(6px + (52px - var(--six-row-icon)) / 2);
+  }
+  .six-strip.chrono {
     --six-gap: 10px;
-    gap: var(--six-gap) 8px;
+    gap: 10px 28px;
+  }
+  .six-flat-run {
+    gap: 10px 8px;
+  }
+  .six-run {
+    border-radius: 12px;
   }
   .six-item,
-  .six-portrait {
+  .six-portrait,
+  .six-more,
+  .six-more-art {
     width: 52px;
   }
-  .six-portrait {
+  .six-portrait,
+  .six-more-art {
     height: 52px;
+  }
+  .six-more-art {
+    border-radius: 9px;
   }
 }

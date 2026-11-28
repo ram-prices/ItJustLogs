@@ -103,6 +103,8 @@ export interface Settings {
   server?: Server;
   /** Operators/Arsenal list every banner that has opened, not just the ones pulled on. */
   showAllBanners?: boolean;
+  /** Operators/Arsenal 6★ history: group each banner's tiles on a panel (banner pull), else newest first (pity). Off by default. */
+  groupSix?: boolean;
   /** Paid income Stats → By patch adds to each patch's free pulls (paid pass tiers, Monthly Pass). */
   paidIncome?: PaidIncome[];
   /**

@@ -42,6 +42,12 @@ describe('sanitizeSettings', () => {
     expect(sanitizeSettings(copy)).toEqual(VALID);
   });
 
+  it('keeps the 6★ history Group switch only as a boolean', () => {
+    expect(sanitizeSettings({ groupSix: true } as Partial<Settings>).groupSix).toBe(true);
+    expect(sanitizeSettings({ groupSix: false } as Partial<Settings>).groupSix).toBe(false);
+    for (const bad of ['true', 1, null, {}, []]) expect('groupSix' in sanitizeSettings({ groupSix: bad } as unknown as Partial<Settings>)).toBe(false);
+  });
+
   it('defaults a malicious widget size to full width', () => {
     const [w] = homeOf([{ id: 'pity', type: 'pity', size: '4" autofocus onfocus="alert(1)' }])!;
     expect(w).toEqual({ id: 'pity', type: 'pity', size: 12 });

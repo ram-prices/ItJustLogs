@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import db from '../data/banners.snapshot.json';
-import { analyze } from './analyze';
+import { analyze, sixGuarantee } from './analyze';
 import { bannerArtUrl, canonicalPoolId, categoryOf, isIssuePool, issueLayerUrls, operatorLayerUrls, patchOf, setGameArtPools } from './banners';
 import { compareHistories, dropShadowedDuplicates, mergeHistories, missingPulls, parseHistoryJson } from './parse';
 import { weeklyTimeline, patchStats } from './patches';
@@ -938,5 +938,56 @@ describe('owned copies: listed rewards against the estimate', () => {
     const owned = ownedItems(a, 'char');
     expect(owned.get('chr_new')!.acquisitions.map((x) => [x.ts, x.reward, !!x.estimated])).toEqual([[240, 'Token', false]]);
     expect(owned.get('chr_old')!.acquisitions.map((x) => [x.ts, x.reward, !!x.estimated])).toEqual([[240, 'Token', true]]);
+  });
+});
+
+describe('6★ strip: where each 6★ stood on the rate-up guarantee', () => {
+  const chars = (specs: [poolId: string, charId: string, rarity: number][]) =>
+    ({
+      characters: specs.map(([poolId, charId, rarity], i) => ({ seqId: String(i + 1), gachaTs: String(1_700_000_000_000 + i * 1000), charId, charName: charId, rarity, poolId })),
+      weapons: [],
+    }) as unknown as PullHistory;
+  const fill = (poolId: string, n: number) => Array.from({ length: n }, () => [poolId, 'chr_filler', 4] as [string, string, number]);
+  const guarantees = (a: Analysis, poolId: string) => {
+    const b = a.banners.find((x) => x.poolId === poolId)!;
+    return b.pulls.filter((p) => p.rarity === 6).map((p) => sixGuarantee(b, p));
+  };
+
+  it('Chartered: the pull while the guarantee runs, reached at 120, used once the rate-up is won', () => {
+    const a = analyze(
+      chars([
+        ...fill('special_1_0_1', 44),
+        ['special_1_0_1', 'chr_off', 6],
+        ...fill('special_1_0_1', 74),
+        ['special_1_0_1', 'chr_0016_laevat', 6],
+        ...fill('special_1_0_1', 5),
+        ['special_1_0_1', 'chr_off2', 6],
+      ]),
+      bannerDb,
+    );
+    expect(guarantees(a, 'special_1_0_1')).toEqual([
+      { state: 'running', at: 45, max: 120, reached: false },
+      { state: 'running', at: 120, max: 120, reached: true },
+      { state: 'used', at: 120 },
+    ]);
+  });
+
+  it('banners without a guarantee and free pulls have none', () => {
+    const a = analyze(chars([...fill('standard', 9), ['standard', 'chr_off', 6]]), bannerDb);
+    expect(guarantees(a, 'standard')).toEqual([{ state: 'none' }]);
+  });
+
+  it('Arsenal counts by set: a win earlier in the same set leaves it running, a later set has it used', () => {
+    const weapons = Array.from({ length: 40 }, (_, i) => {
+      const n = i + 1;
+      const id = n === 21 ? 'wpn_lance_0014' : n === 28 || n === 35 ? `wpn_off${n}` : 'wpn_filler';
+      return { seqId: String(n), gachaTs: String(1_000_000 + n), weaponId: id, weaponName: id, rarity: id === 'wpn_filler' ? 4 : 6, poolId: 'weponbox_1_4_2' };
+    });
+    const a = analyze({ characters: [], weapons } as unknown as PullHistory, bannerDb);
+    expect(guarantees(a, 'weponbox_1_4_2')).toEqual([
+      { state: 'running', at: 3, max: 8, reached: false },
+      { state: 'running', at: 3, max: 8, reached: false },
+      { state: 'used', at: 3 },
+    ]);
   });
 });

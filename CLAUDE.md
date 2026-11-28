@@ -97,7 +97,9 @@ ef-assets' workflows report problems in its "ef-assets: needs attention" issue.
   any new external origin (CDN, API, image host) must be added there. Settings from outside
   (localStorage, backup, Drive) pass `sanitizeSettings` (`src/settingsSanitize.ts`).
 - `scripts/export-pulls.ps1`: the PowerShell exporter, shown in Settings → Get
-  your data via `?raw`. Keep it readable and dependency-free. Its only network
+  your data via `?raw`. Keep it readable and dependency-free, with no comments:
+  the explanation beside it is `EXPORTER_PARTS` in `ui/guide.ts` (update it with
+  the script; `guide.test.ts` checks they line up). Its only network
   target must stay `ef-webview.gryphline.com`. Character pool types are a fixed
   list; the server stopped listing valid values in its error message.
 

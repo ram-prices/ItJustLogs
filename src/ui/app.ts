@@ -3,13 +3,15 @@ import { endministratorOf, EXTRA_PRESETS, extrasOf, isEndministrator, type Extra
 import { legacyEventLinks } from '../domain/schedule';
 import { RESERVED_PATHS } from '../domain/wiki';
 import type { Kind } from '../domain/types';
+import { switchSixView } from './sixSwitch';
+import { focusableIn, layoutSixMore } from './sixMore';
 import type { Server } from '../domain/schedule';
 import { clearEverything, clearHistory, currentServer, restoreCopy, restoreSnapshot, setImage, state, subscribe, updateSettings } from '../state';
 import { deleteAvatarEdit, loadAvatarEdit, loadAvatarHistory, loadImage, loadTabViews, saveAvatarEdit, saveAvatarHistory, saveTabView, type AvatarBox, type AvatarEdit, type ThemePref } from '../store';
 import { installTooltips } from './charts';
 import { installImageFallback, installImageReady, toast } from './common';
 import { LOGO, TAB_ICON, avatar, icon, loadIcons, pageHeader } from './components';
-import { EXPORTER_SOURCE } from './guide';
+import { alignExporter, copyScript, installExporterView } from './exporterView';
 import { fmtInt, focusMark, html, raw, render, restoreFocus, type Html } from './html';
 import { askReload, askSamePlayer } from './dialog';
 import { ImportMismatch, exportBackup, exportHistory, importText, type ImportMode } from './io';
@@ -18,7 +20,7 @@ import { fitBannerCards, installHomeWidgets } from './pages/homeWidgets';
 import { installParallax } from './parallax';
 import { installHeroFade } from './heroFade';
 import { syncVideoBackground } from './videoBackground';
-import { bannerBodyFor, bannerPage, installCardGlow, resetCardEntrance, listPage, setAllExpanded, setExpanded, sixShimmerCarry, sixShimmerCascade, sixShimmerSnapshot, toggleBannerFilter, toggleLuck, toggleSixStrip } from './pages/kind';
+import { bannerBodyFor, bannerPage, installCardGlow, resetCardEntrance, listPage, setExpanded, sixShimmerCarry, sixShimmerCascade, sixShimmerSnapshot, toggleBannerFilter, toggleLuck, toggleSixStrip } from './pages/kind';
 import { bannerHref, bannerSlugs, infoHref, installWikiControls, loadingOrFailed, previewsLoading, shortLinkMap, slugsOf, statusPage, wikiFile } from './pages/info';
 import { canonicalPoolId } from '../domain/banners';
 import { finalStrikeSort, operatorInfoPage, operatorInfoTitle } from './pages/operator';
@@ -404,7 +406,7 @@ function page(route: Route): Html {
     case 'arsenal': {
       const kind: Kind = route.page === 'operators' ? 'char' : 'weap';
       if (route.id && `${route.page}/${route.id}` !== lastKey) setExpanded(`${kind}:${route.id}`, true);
-      const opts = { db: state.db, schedule: state.schedule, server: currentServer(), showAll: !!state.settings.showAllBanners };
+      const opts = { db: state.db, schedule: state.schedule, server: currentServer(), showAll: !!state.settings.showAllBanners, group: !!state.settings.groupSix };
       return route.id ? bannerPage(kind, route.id, a, opts) : listPage(kind, a, opts);
     }
     case 'stats':
@@ -491,7 +493,7 @@ function restoreTabRows(before: (number | null)[]): void {
  * timeline and lists, banner cards' pull lists, tables, the operator page's
  * pull and art lists, Rotations' timelines and lists, the contract board.
  */
-const INNER_SCROLLERS = ['.tl-scroll', '.banner-scroll', '.versions', '.extras', '.table-wrap', '.wiki-pulls', '.wiki-art-list', '.reader-list', '.picker-list', '.sim-tl-scroll', '.sim-history', '.sim-steps', '.sim-moves', '.cc-board-card'];
+const INNER_SCROLLERS = ['.tl-scroll', '.banner-scroll', '.versions', '.extras', '.table-wrap', '.wiki-pulls', '.wiki-art-list', '.reader-list', '.picker-list', '.sim-tl-scroll', '.sim-history', '.sim-steps', '.sim-moves', '.cc-board-card', '.xs-pane', '.xs-panes'];
 
 /** Each inner scroller's place, keyed by its kind and its banner card (data-pool) or its place among its kind. */
 function innerScrolls(): Map<string, [left: number, top: number]> {
@@ -716,6 +718,8 @@ function draw(): void {
   redrawnTimer = setTimeout(() => root().classList.remove('redrawn'), 200);
   const sixWas = key === lastKey ? sixShimmerSnapshot() : null;
   render(root(), html`${header(route)}${page(route)}${footer()}`);
+  // Settings' exporter: line its explanations up with the code before inner scrolls are put back.
+  alignExporter();
   if (played) carryEntrances(root(), played);
   keepEntrancesSampled();
   watchHeader();
@@ -815,11 +819,8 @@ function markOverflow(): void {
       });
     }
   }
-  // The 6★ history only needs Show all when it runs past two rows.
-  for (const section of document.querySelectorAll<HTMLElement>('.six-section:not(.open)')) {
-    const strip = section.querySelector<HTMLElement>('.six-strip');
-    section.classList.toggle('fits', !!strip && strip.scrollHeight <= strip.clientHeight + 1);
-  }
+  // Each 6★ history row whose tiles run past two lines gets its "+N" (open: "Show less") tile.
+  layoutSixMore();
 }
 
 /** Animates a card between its fixed height and its full height, as the original did. */
@@ -1067,6 +1068,13 @@ function installProfile(): void {
     // Rotations: the team and fight options.
     if (rotations.mod?.simChange(el)) return;
     if (el.dataset?.setting === 'displayName') updateSettings({ displayName: el.value.trim() });
+    // The Banners header's "All banners" switch.
+    if (el.dataset?.setting === 'showAllBanners') updateSettings({ showAllBanners: el.checked || undefined });
+    // The 6★ history's "Group" switch: the strip redraws as a View Transition (tiles glide, panels fade).
+    if (el.dataset?.setting === 'groupSix') {
+      const group = el.checked || undefined;
+      return switchSixView(() => updateSettings({ groupSix: group }));
+    }
     if (el.dataset?.setting === 'showEssences' || el.dataset?.setting === 'showAic' || el.dataset?.setting === 'showContracts' || el.dataset?.setting === 'showSim') updateSettings({ [el.dataset.setting]: el.checked });
     // Contingency Contract: a share code typed or pasted.
     if (contracts.mod?.contractsChange(el)) return draw();
@@ -1200,13 +1208,20 @@ async function onClick(e: MouseEvent): Promise<void> {
       return;
     }
     case 'six-strip': {
-      const section = el.closest<HTMLElement>('.six-section');
-      if (!section) return;
-      const open = toggleSixStrip(section.dataset.kind as Kind);
-      section.classList.toggle('open', open);
-      el.setAttribute('aria-expanded', String(open));
-      el.textContent = open ? 'Show less' : 'Show all';
-      return;
+      // A row's "+N" (or "Show less") tile: open or close the row in place, as a View Transition like the Group switch.
+      // Focus follows: the first tile that was hidden when opening, the row's "+N" when closing.
+      const key = el.closest<HTMLElement>('.six-box')?.dataset.box;
+      if (!key) return;
+      const rowOf = () => [...document.querySelectorAll<HTMLElement>('.six-box')].find((b) => b.dataset.box === key);
+      const firstHidden = rowOf()?.querySelector('.six-hide') ?? null;
+      return switchSixView(() => {
+        const open = toggleSixStrip(key);
+        const box = rowOf();
+        if (!box) return;
+        box.classList.toggle('open', open);
+        layoutSixMore();
+        (open ? focusableIn(firstHidden) : box.querySelector<HTMLElement>('.six-more'))?.focus({ preventScroll: true });
+      });
     }
     case 'luck': {
       // Open or close the luck drawer under a rate-up pull, in place.
@@ -1222,11 +1237,6 @@ async function onClick(e: MouseEvent): Promise<void> {
       if (card?.dataset.pool) toggleCard(card);
       return;
     }
-    case 'expand-all': {
-      const r = parseRoute();
-      if (state.analysis) setAllExpanded(r.page === 'arsenal' ? 'weap' : 'char', state.analysis, !!el.dataset.value);
-      return draw();
-    }
     case 'theme':
       return updateSettings({ theme: el.dataset.value as ThemePref });
     case 'motion':
@@ -1235,15 +1245,9 @@ async function onClick(e: MouseEvent): Promise<void> {
       return updateSettings({ homeClip: el.dataset.value || undefined });
     case 'server':
       return updateSettings({ server: el.dataset.value as Server });
-    case 'banner-scope':
-      return updateSettings({ showAllBanners: el.dataset.value === 'all' });
     case 'copy-script':
-      try {
-        await navigator.clipboard.writeText(EXPORTER_SOURCE);
-        toast('Script copied. Paste it into Windows PowerShell.');
-      } catch {
-        toast('Could not copy automatically. Select the script text and copy it.', 'error');
-      }
+      if (await copyScript(el)) toast('Script copied. Paste it into Windows PowerShell.');
+      else toast("Couldn't copy automatically. The script is selected: copy it from there.", 'error');
       return;
     case 'export-history':
       return exportHistory();
@@ -1397,6 +1401,7 @@ async function onClick(e: MouseEvent): Promise<void> {
 export function mount(): void {
   installImageFallback();
   installImageReady();
+  installExporterView();
   installTint();
   installCardGlow();
   loadIcons(draw);

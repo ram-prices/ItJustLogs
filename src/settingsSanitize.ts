@@ -103,6 +103,7 @@ export function sanitizeSettings<T extends Partial<Settings>>(s: T): T {
       );
     else delete out.storeItems;
   }
+  if ('groupSix' in s && typeof s.groupSix !== 'boolean') delete out.groupSix;
   if ('artLinks' in s) {
     const links = strings(s.artLinks);
     if (links) out.artLinks = links;

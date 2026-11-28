@@ -3,7 +3,7 @@ import { SERVER_LABEL } from '../../domain/schedule';
 import type { WikiOperatorFile, WikiWeaponFile } from '../../domain/wiki';
 import { currentServer, state } from '../../state';
 import { loadAvatarHistory, MAX_DRIVE_SNAPSHOTS, MAX_SNAPSHOTS, type AvatarBox } from '../../store';
-import { EXPORTER_SOURCE } from '../guide';
+import { exporterBox } from '../exporterView';
 import { avatar, badge, icon, itemImg, pageHeader, toggleGroup, withStars, emptyState } from '../components';
 import { wikiFile } from './info';
 import { fmtDate, fmtInt, html, raw, type Html } from '../html';
@@ -21,10 +21,7 @@ export function getDataSteps(): Html {
       <li><span>Open <b>Windows PowerShell</b> (no administrator needed), paste the script below with a right-click, and press <kbd>Enter</kbd> if it shows <code>&gt;&gt;</code>.</span></li>
       <li><span>When it says <b>Done</b>, come back here and press <kbd>Ctrl</kbd> <kbd>V</kbd>. The file is also saved to your Desktop.</span></li>
     </ol>
-    <div class="code steps-code">
-      <button class="btn secondary sm" data-action="copy-script">${icon('content_copy')}Copy</button>
-      <pre><code>${EXPORTER_SOURCE}</code></pre>
-    </div>`;
+    ${exporterBox()}`;
 }
 
 /**

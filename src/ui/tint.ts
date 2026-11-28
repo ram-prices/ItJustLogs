@@ -96,6 +96,10 @@ function paintSix(url: string, tint: string): void {
   for (const el of document.querySelectorAll<HTMLElement>('[data-six-tint]')) {
     if (el.dataset.sixTint === url) el.style.setProperty('--six-tint', tint);
   }
+  // The strip's runs (kind.ts sixStrip) colour their brackets from the same picture.
+  for (const el of document.querySelectorAll<HTMLElement>('[data-run-tint]')) {
+    if (el.dataset.runTint === url) el.style.setProperty('--run-c', tint);
+  }
 }
 
 /** The cached colour for a 6★ strip outline, if it's known yet (else the gold stays). */

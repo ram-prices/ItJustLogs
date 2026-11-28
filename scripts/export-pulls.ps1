@@ -1,22 +1,4 @@
 & {
-  # ItJustLogs - Arknights: Endfield pull history exporter
-  #
-  # What this does, step by step:
-  #   1. Reads the game's own web cache on this PC to find the "headhunting history"
-  #      link the game opened most recently (that link contains a temporary token).
-  #   2. Downloads your pull history from Gryphline's official server
-  #      (ef-webview.gryphline.com) - the same server the in-game history page uses.
-  #   3. Saves it to a JSON file on your Desktop and copies it to your clipboard.
-  #
-  # What this does NOT do: it does not send your token or data anywhere except
-  # Gryphline's server, does not need administrator rights, does not change any
-  # settings, and does not install or download anything else.
-  #
-  # Before running: open the game, view your headhunting history once (the link expires),
-  # then close the game. While it runs, the game keeps the cache file that holds the
-  # link open, and Windows won't let anything else read it.
-  # After pasting, press Enter if PowerShell shows a >> prompt.
-
   $ErrorActionPreference = 'Stop'
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   $api = 'https://ef-webview.gryphline.com/api/record'
@@ -26,11 +8,9 @@
     try {
       $res = Invoke-WebRequest -Uri $url -UseBasicParsing -Headers @{ 'User-Agent' = 'Mozilla/5.0' }
     } catch {
-      # The server answers bad requests with a JSON explanation; return it instead of crashing.
       if ($_.ErrorDetails -and $_.ErrorDetails.Message) { return $_.ErrorDetails.Message | ConvertFrom-Json }
       throw
     }
-    # Decode as UTF-8 explicitly; Windows PowerShell 5.1 otherwise guesses Latin-1.
     $ms = New-Object IO.MemoryStream
     $res.RawContentStream.CopyTo($ms)
     [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
@@ -40,8 +20,6 @@
     (@($response.msg) + @($response.message) | Where-Object { $_ } | ForEach-Object { [string]$_ }) -join '; '
   }
 
-  # Returns the newest history link in the game's web cache, and whether any cache
-  # file was locked (the game holds its cache open while running, so it must be closed).
   function Find-HistoryUrl {
     $result = @{ Url = $null; Locked = $false }
     $cacheDir = Join-Path $env:LOCALAPPDATA 'PlatformProcess\Cache'
@@ -102,8 +80,6 @@
   }
   $q = 'lang=' + [Uri]::EscapeDataString($lang) + '&token=' + [Uri]::EscapeDataString($token) + '&server_id=' + [Uri]::EscapeDataString($server)
 
-  # Character history is fetched per banner type; weapons need none.
-  # These are the types the server accepted as of October 2026.
   $charPools = @(
     'E_CharacterGachaPoolType_Beginner',
     'E_CharacterGachaPoolType_Standard',
