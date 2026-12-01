@@ -273,10 +273,9 @@
 /* The Token glyph at the 15px icon's disc size. */
 .glance-stat .token-glyph {
   align-self: center;
-  width: 13px;
-  height: 13px;
+  width: 15px;
+  height: 15px;
   margin: 0 2px 0 1px;
-  opacity: 0.85;
 }
 .glance-stat i {
   font: 400 11px/16px var(--font-sans);
@@ -286,6 +285,26 @@
 .glance-reward,
 .glance-reward b {
   color: var(--gray-1000);
+}
+/* The Token colour as a fill (the ruler's drop, the discs): the 6★ rarity orange itself, --r6 (it
+   switches with the theme), so a Token matches the rarity colour. */
+:root {
+  --token-fill: var(--r6);
+}
+/* TOKEN_GLYPH is a --token-fill disc with a white star on the strip tile and the copies list; the
+   reward stat's TOKEN_STAT is the disc with the star punched out. A Selector's icon stays as it is.
+   On a closed banner the stat's disc goes gray with the rest of the stat. */
+.banner.ended .glance-reward .token-glyph .cut {
+  fill: var(--gray-700);
+}
+.token-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.token-word .token-glyph {
+  width: 13px;
+  height: 13px;
 }
 /* Pity hourglass: the Material glyph with sand set by pity (see
    hourglass() in kind.ts). The layers stack exactly on top of each other. */
@@ -330,7 +349,7 @@
 /* Same geometry on every card: room above the track for rate-up pins and
    milestone markers, room below for off-banner 6★ pins. */
 .ruler-body {
-  --track: 54px;
+  --track: 59px;
   /* Pin and teardrop tips aim at their true spot: each item carries --dx
      (true spot minus drawn spot, in % of this width) and its pointer turns
      by atan2(dx, --reach) about the circle's centre, where --reach is the
@@ -403,11 +422,11 @@
 }
 .ruler-mark-label {
   position: absolute;
-  bottom: calc(100% + 2px);
+  bottom: calc(100% + 5px);
   left: 50%;
   transform: translateX(-50%);
   text-align: center;
-  font: 500 10px/14px var(--font-sans);
+  font: 500 12px/16px var(--font-sans);
   text-transform: uppercase;
   color: var(--gray-900);
   white-space: nowrap;
@@ -421,16 +440,33 @@
   background: var(--background-100);
   box-shadow: 0 0 0 1px var(--gray-alpha-600);
 }
-.ruler-mark-drop::after {
+/* Reward markers are solid drops: the disc, its 2px ring and the tail are one colour (--pointer) and one
+   shape. The ring is a 30px disc behind the 26px head (::before) and the tail goes behind it too, so every
+   edge between them is covered by an opaque layer of the same colour: a box-shadow ring started exactly
+   at the head's edge and showed a faint seam line there (both edges anti-aliased, 75% cover). */
+.ruler-mark-drop::before {
   content: '';
   position: absolute;
-  top: 29px;
-  width: 10px;
-  height: 6px;
-  background: var(--pointer, var(--gray-alpha-600));
+  top: -2px;
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  margin-left: -15px;
+  border-radius: 50%;
+  background: var(--pointer, var(--gray-600));
+  z-index: -1;
+}
+.ruler-mark-drop::after {
+  z-index: -1;
+  content: '';
+  position: absolute;
+  top: 23.2px;
+  width: 22px;
+  height: 11.8px;
+  background: var(--pointer, var(--gray-600));
   clip-path: polygon(0 0, 100% 0, 50% 100%);
   transform: rotate(clamp(-50deg, atan2(calc(var(--dx, 0) * -1cqw), var(--reach)), 50deg));
-  transform-origin: 50% -16px; /* the circle's centre */
+  transform-origin: 50% -10.2px; /* the circle's centre */
 }
 .ruler-mark .icon {
   font-size: 16px;
@@ -449,10 +485,11 @@
 }
 .ruler-mark.below .ruler-mark-label {
   bottom: auto;
-  top: calc(100% + 2px);
+  top: calc(100% + 5px);
 }
 .ruler-mark.below .ruler-mark-drop::after {
   top: -9px;
+  height: 11.8px;
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
   transform: rotate(clamp(-50deg, atan2(calc(var(--dx, 0) * 1cqw), var(--reach)), 50deg));
   transform-origin: 50% 22px;
@@ -461,10 +498,13 @@
 .ruler-mark.passed .ruler-mark-label {
   color: var(--gray-700);
 }
+.ruler-mark.passed {
+  --pointer: var(--gray-600);
+}
 .ruler-mark.passed .ruler-mark-drop {
-  background: var(--gray-alpha-600);
+  background: var(--gray-600);
   color: var(--background-100);
-  box-shadow: 0 0 0 2px var(--background-100);
+  box-shadow: none;
 }
 /* A milestone not reached yet: a solid blue drop, as in the original. */
 .ruler-mark.ahead .ruler-mark-label {
@@ -473,10 +513,30 @@
 .ruler-mark.ahead .ruler-mark-drop {
   background: var(--milestone);
   color: #fff;
-  box-shadow: 0 0 0 2px var(--background-100), 0 0 10px color-mix(in srgb, var(--milestone) 50%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--milestone) 50%, transparent);
 }
 .ruler-mark.ahead {
   --pointer: var(--milestone);
+}
+/* The Token teardrop: a solid drop (head, ring and tail one shape, no glow) in --token-fill with a white
+   star (TOKEN_STAR); the number stays plain. Earned (.passed), or on a closed banner (.ended), it is
+   the gray drop with the same white star. */
+.ruler-mark.token .token-star {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+.banner:not(.ended) .ruler-mark.ahead.token {
+  --milestone: var(--token-fill);
+}
+.banner:not(.ended) .ruler-mark.ahead.token .ruler-mark-label {
+  color: var(--gray-900);
+}
+.banner:not(.ended) .ruler-mark.ahead.token .ruler-mark-drop {
+  box-shadow: none;
+}
+.ruler-mark.passed.token .ruler-mark-drop {
+  color: #fff;
 }
 /* A banner that has closed: its counters and ruler are a record, so gray. */
 .banner.ended {
@@ -487,10 +547,13 @@
   color: var(--gray-700);
 }
 .banner.ended .ruler-mark.ahead .ruler-mark-drop {
-  box-shadow: 0 0 0 2px var(--background-100);
+  box-shadow: none;
 }
+/* A pin's teardrop (outline and tail, one shape) is plain gray; a rate-up's (above the track)
+   is its banner's tint, the same --six-tint as the 6★ strip's rings (gold until it is known).
+   Only the outline and tail carry colour, never the label, portrait or track. */
 .ruler-pin {
-  --pin-ring: #0b0b0b;
+  --pin-ring: var(--gray-900);
   --pin-fill: var(--gray-100);
   position: absolute;
   transform: translateX(-50%);
@@ -500,36 +563,60 @@
   z-index: 1;
 }
 .ruler-pin.above {
+  --pin-ring: var(--six-tint, var(--r6));
   top: 2px;
+}
+/* The card behind is washed in the same tint, so the raw tint blends in: keep its hue and
+   chroma but pull its lightness apart from the card (lighter on dark, darker on the pale
+   Warm-paper theme), for at least 3:1 against every card in the sample data. */
+@supports (color: oklch(from red l c h)) {
+  .ruler-pin.above {
+    --pin-ring: oklch(from var(--six-tint, var(--r6)) max(l, 0.76) c h);
+  }
+  :root[data-theme='light'] .ruler-pin.above {
+    --pin-ring: oklch(from var(--six-tint, var(--r6)) min(l, 0.46) c h);
+  }
 }
 .ruler-pin.below {
   top: calc(var(--track) + 7px);
   flex-direction: column-reverse;
 }
 .ruler-pin-label {
-  font: 500 10px/14px var(--font-sans);
+  font: 500 12px/16px var(--font-sans);
   color: var(--gray-900);
-  margin-bottom: 2px;
+  margin-bottom: 5px; /* the head's 2px ring takes 2 of these: 3px clear */
 }
 .ruler-pin.below .ruler-pin-label {
-  margin: 2px 0 0;
+  margin: 5px 0 0;
 }
-/* Light mode: the 6★ pins keep a dark head, ringed in white, so the art reads on the pale ruler. */
+/* Light mode: the 6★ pins keep a dark head so the art reads on the pale ruler. */
 :root[data-theme='light'] .ruler-pin {
-  --pin-ring: #fff;
   --pin-fill: #161616;
 }
-/* A 6★ that came from the rate-up guarantee: a blue ring, arrow and pull number. */
-.ruler-pin.guaranteed,
-:root[data-theme='light'] .ruler-pin.guaranteed {
-  --pin-ring: var(--blue);
-}
+/* A 6★ that hit the rate-up guarantee: a normal teardrop; only its pull number is a pill,
+   a rounded chip in the pin's colour (the banner's tint above the track). The chip is as
+   tall as the label's line, so nothing moves. */
 .ruler-pin.guaranteed .ruler-pin-label {
-  color: var(--blue);
+  padding: 0 7px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--pin-ring) 24%, transparent);
+  color: var(--gray-1000);
   font-weight: 600;
 }
-.ruler-pin.guaranteed .ruler-pin-point {
-  background: var(--blue);
+/* A free 6★: a neutral gray head with no tail (it isn't a paid pull spot),
+   headed "FREE". Below the track the missing tail's room is kept, so
+   its head lines up with the pins beside it. */
+.ruler-pin.free,
+:root[data-theme='light'] .ruler-pin.free {
+  --pin-ring: var(--gray-900);
+}
+.ruler-pin.free .ruler-pin-label {
+  color: var(--gray-700);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ruler-pin.free.below {
+  padding-top: 9px;
 }
 .ruler-portrait {
   width: 26px;
@@ -537,24 +624,32 @@
   border-radius: 50%;
   object-fit: cover;
   background: var(--pin-fill, var(--gray-100));
-  /* teardrop head: a thick near-black ring with a soft drop shadow */
-  box-shadow: 0 0 0 2px var(--pin-ring), 0 3px 8px 2px rgba(0, 0, 0, 0.55);
+  /* teardrop head: a 2px ring in the pin's colour with a soft drop shadow */
+  box-shadow: 0 0 0 2px var(--pin-ring), 0 3px 8px 1px rgba(0, 0, 0, 0.35);
+}
+/* The tail is drawn behind the head (heads sit above it), so the ring flows into it. */
+.ruler-pin-heads {
+  position: relative;
+  z-index: 1;
 }
 .ruler-portrait.missing {
   visibility: visible; /* no art for this item: keep the empty ring so the pin still reads */
 }
+/* The tail: a triangle tangent to the 2px ring (11.8px tall, 2.8px of it tucked behind the
+   head; same 9px reach as before), in the ring's colour. */
 .ruler-pin-point {
-  width: 10px;
-  height: 6px;
-  margin-top: 3px;
-  /* same gray as an earned reward's teardrop */
-  background: var(--gray-alpha-600);
+  position: relative;
+  z-index: 0;
+  width: 22px;
+  height: 11.8px;
+  margin-top: -2.8px;
+  background: var(--pin-ring);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
   transform: rotate(clamp(-50deg, atan2(calc(var(--dx, 0) * -1cqw), var(--reach)), 50deg));
-  transform-origin: 50% -16px; /* the portrait's centre */
+  transform-origin: 50% -10.2px; /* the portrait's centre */
 }
 .ruler-pin.below .ruler-pin-point {
-  margin: 0 0 3px;
+  margin: 0 0 -2.8px;
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
   transform: rotate(clamp(-50deg, atan2(calc(var(--dx, 0) * 1cqw), var(--reach)), 50deg));
   transform-origin: 50% 22px;
@@ -1686,13 +1781,12 @@ code {
   outline-offset: 2px;
 }
 .six-item.token .six-pity .token-glyph {
-  width: 12px;
-  height: 12px;
-  color: var(--r6);
+  width: 14px;
+  height: 14px;
 }
 .six-item.token .six-pity .icon {
   font-size: 14px;
-  color: var(--r6);
+  color: var(--gray-900);
 }
 /* The portrait and its Potential tab (kind.ts sixStrip, sixTag). Rate-up has no
    mark of its own: it is the tile's tinted ring (.six-item.rateup). */
@@ -1790,31 +1884,60 @@ code {
 .six-item.shared:hover .six-heads {
   transform: translateY(-2px);
 }
+/* The line under a tile (kind.ts sixStrip, sixGuarantee): the banner pull (Arsenal: set) it was, on every tile with a
+   pull (Basic and New Horizons included, and after the rate-up was won), as a plain number in the primary text colour
+   (--gray-1000: near-white on dark, the dark text on Warm-paper light), 12px at 500, centred; ungrouped it is the pity
+   counter. One accent, orange (--hit-text), that depends on what the number counts: grouped, a pull that hit the
+   rate-up guarantee (120 pulls, the 8th set); ungrouped, a pull forced by hard pity (pity 80, the 4th set). A
+   heat-coloured dot left of the number (it keeps the number centred, see .six-pity.num); no bubble and no chevron
+   (the rate-up ring marks rate-ups); Free is the plain word without a dot, a Token tile or an Arsenal copy tile
+   its glyph alone. The hover tip has the rest. One 16px line inside the tile (64px; 52px on phones). */
+:root {
+  --hit-text: var(--r6);
+}
+/* On Warm-paper light the raw orange is too pale for text on the panels: its lightness is capped at 0.46 (the same
+   hue and chroma, as the ruler pins do), 5.0:1 or more. Where relative colour is unsupported, a darker mix. */
+:root[data-theme='light'] {
+  --hit-text: color-mix(in srgb, var(--r6) 72%, #000);
+}
+@supports (color: oklch(from red l c h)) {
+  :root[data-theme='light'] {
+    --hit-text: oklch(from var(--r6) min(l, 0.46) c h);
+  }
+}
 .six-pity {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  width: 100%;
   height: 16px;
   font: 500 12px/16px var(--font-sans);
   text-transform: uppercase;
   color: var(--gray-1000);
 }
+/* With a number the line is a symmetric grid (minmax(0, 1fr) auto minmax(0, 1fr); the side tracks may shrink below their
+   content): the number is the middle column, so it is centred under the tile whatever else is on the line; the
+   heat-coloured dot (6px, as before) sits right-aligned in the left column, 5px from the number. */
+.six-pity.num {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
 .six-pity i {
+  grid-column: 1;
+  justify-self: end;
   width: 6px;
   height: 6px;
+  margin-right: 5px;
   border-radius: 50%;
 }
-.six-pity i.free {
-  background: var(--green);
+.six-pity .six-num {
+  grid-column: 2;
 }
-/* The line under a tile (kind.ts sixStrip, sixGuarantee): the pity as a
-   heat-coloured dot, its number only in the hover tip. While the banner's
-   banner pull (Arsenal: set) it was, the dot before it, on every tile
-   with a pull (Basic and New Horizons included, and after the rate-up was
-   won). One line inside the tile (64px; 52px on phones). */
 .six-num {
-  /* The line's own type (.six-pity: 500 12px/16px), as the pity number was: not the <b>'s bold, not larger. */
   font: inherit;
+}
+.six-num.hit {
+  color: var(--hit-text);
 }
 /* The per-tile one-time sweep (kind.ts sixStrip: .win on a rate-up tile): the
    same diagonal light band as the strip's old sweep, across each tile's own

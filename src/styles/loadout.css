@@ -595,7 +595,7 @@ a.six-item {
   border-radius: 999px;
   overflow: hidden; /* the square weapon icons stay inside the oval's rounded ends */
   background: var(--pin-fill, var(--gray-100));
-  box-shadow: 0 0 0 2px var(--pin-ring), 0 3px 8px 2px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 2px var(--pin-ring), 0 3px 8px 1px rgba(0, 0, 0, 0.35);
 }
 .ruler-pin-heads.multi .ruler-portrait {
   background: none;

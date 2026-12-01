@@ -12,6 +12,7 @@ import { state } from '../../state';
 import { MAX_COPIES } from '../../domain/owned';
 import { nameSlug, wikiId } from '../../domain/wiki';
 import { arrangeStrip, LANE_ICON, laneTitle } from '../../domain/sixStrip';
+import { TOKEN_GLYPH, TOKEN_STAR, TOKEN_STAT } from '../tokenGlyph';
 
 /** Operators / Arsenal: list of banners, and a page per banner with its pull history. */
 
@@ -52,14 +53,6 @@ const rewardInfo = (name: string, kind: Kind): string =>
       : kind === 'weap'
         ? "Pick a 6★ weapon that isn't the rate-up."
         : 'Pick one of the rate-up operators.';
-/**
- * The Token teardrop's glyph: a disc with a star cut out of it, like the
- * Material "stars" icon but with a bigger star, so it reads at ruler size.
- * The star is a hole (evenodd), so it shows the teardrop's own colour.
- */
-const TOKEN_GLYPH = raw(
-  '<svg class="token-glyph" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M0 12a12 12 0 1 0 24 0a12 12 0 1 0-24 0ZM12 4.1L14.32 9.31L19.99 9.9L15.75 13.72L16.94 19.3L12 16.45L7.06 19.3L8.25 13.72L4.01 9.9L9.68 9.31Z"/></svg>',
-);
 const rewardIcon = (name: string): string =>
   name === 'Selector' ? 'deployed_code' : name === 'Rate-up copy' ? 'redeem' : 'stars';
 
@@ -264,13 +257,7 @@ export function sixStrip(kind: Kind, a: Analysis, withSwitch = false, grouped = 
     .map((it) => ({ ...it, win: it.g ? winOf(it.g) : false }));
   // One container per banner type, each banner's tiles together in a tinted panel (domain/sixStrip.ts).
   const boxes = arrangeStrip(items, (it) => ({ kind, poolId: it.g ? it.g[0].poolId : it.t!.poolId, ts: it.ts, seq: it.seq }));
-  // A banner's rate-up picture, for the colour of the portrait's ring and of the banner's panel.
-  const tintOf = (g: AnalyzedPull[]) => {
-    const up = g.find((x) => x.isRateUp);
-    const byOperator = g[0].kind === 'char' && /^(?:special|rerun_chr)_/.test(g[0].poolId);
-    const url = up ? (up.kind === 'weap' ? itemIconUrl('weap', up.itemId) : byOperator ? itemIconUrl('char', up.itemId) : bannerArtUrl(up.poolId)) : null;
-    return { up, byOperator, url, known: url ? sixTintFor(url) : null };
-  };
+  const tintOf = sixTintOf;
   // Set below once the view is known (the tiles are built after): ungrouped tiles show their pity counter.
   let flat = false;
   const tile = ({ g, t, win }: (typeof items)[number], pool: string): Html => {
@@ -280,7 +267,7 @@ export function sixStrip(kind: Kind, a: Analysis, withSwitch = false, grouped = 
           const n = t.at == null ? null : kind === 'weap' ? setOf(t.at) : t.at;
           const at = n != null ? `${n}${t.estimated ? ' (estimated)' : ''}` : 'Not in your history';
           const name = kind === 'char' ? `${t.name}'s Token` : `${t.name} (rate-up copy)`;
-          return html`<a class="six-item token" data-banner="${pool}" data-k="t:${t.id}|${t.ts}|${t.seq}" href="${infoHref(kind, t.id)}" data-tip="${tip(name, [tipRow('Banner', t.bannerName), ...(t.ts ? [tipRow('Date', fmtDate(t.ts, true))] : []), tipRow(kind === 'weap' ? 'Set' : 'Pull', at)])}" aria-label="${name}"><span class="six-art">${itemImg(kind, t.id, 'six-portrait')}${sixTag(t.copy, false)}</span><span class="six-pity">${kind === 'char' ? TOKEN_GLYPH : icon('redeem')}${n ?? '–'}</span></a>`;
+          return html`<a class="six-item token" data-banner="${pool}" data-k="t:${t.id}|${t.ts}|${t.seq}" href="${infoHref(kind, t.id)}" data-tip="${tip(name, [tipRow('Banner', t.bannerName), ...(t.ts ? [tipRow('Date', fmtDate(t.ts, true))] : []), tipRow(kind === 'weap' ? 'Set' : 'Pull', at)])}" aria-label="${name}"><span class="six-art">${itemImg(kind, t.id, 'six-portrait')}${sixTag(t.copy, false)}</span><span class="six-pity">${kind === 'char' ? TOKEN_GLYPH : icon('redeem')}</span></a>`;
         }
         g = g!;
         const p = g[0];
@@ -319,19 +306,27 @@ export function sixStrip(kind: Kind, a: Analysis, withSwitch = false, grouped = 
         const cls = `six-item${up ? ' rateup' : ''}${win ? ' win' : ''}`;
         // Names the tile for sixShimmerCarry: a redraw rebuilds it, and its sweep carries on from where it was.
         const winAttr = win ? html` data-win="${g.map((x) => x.itemId).join('|')}"` : '';
-        // Under the portrait: the pity as a heat-coloured dot (its number is only in the hover tip),
-        // followed by the banner pull (Arsenal: set) it was; ungrouped (no banner panels) the pity counter instead
-        // (toward the hard pity). Free keeps its label.
+        // Under the portrait: the banner pull (Arsenal: set) it was as a plain number in the primary text colour, centred;
+        // ungrouped (no banner panels) the pity counter instead (toward the hard pity; the hover tip has the rest). One
+        // accent, orange, that depends on what the number counts: grouped (the banner pull) it marks a pull that hit the
+        // rate-up guarantee (120 pulls; the 8th set; any pull of a shared set); ungrouped (the pity) it marks a pull forced by
+        // hard pity (pity 80; the 4th set), never the guarantee. No bubble, no chevron (the rate-up ring marks rate-ups), no
+        // dots. Free is the word "Free"; a tile whose number isn't known shows a dash. A Token tile has the Token glyph alone.
         const shown = flat ? p.pity : no;
-        // The dot's heat: ungrouped it follows the pity (toward the hard pity); grouped it follows the banner pull
-        // (Arsenal: set) toward that banner's rate-up guarantee (120 pulls; the 8th set), where it has one, else the pity.
+        const hit = flat
+          ? p.pity !== null && p.pity >= (banner?.pity.max ?? max)
+          : g.some((x) => {
+              const s = guarOf(x);
+              return s.state === 'running' && s.reached;
+            });
+        // The heat-coloured dot sits in a column left of the number (grid in banners.css), so the number stays centred.
+        // Its heat: ungrouped it follows the pity (toward the hard pity); grouped it follows the banner pull (Arsenal: set)
+        // toward that banner's rate-up guarantee (120 pulls; the 8th set), where it has one, else the pity. Free has no dot.
         const dot = !flat && no !== null && banner?.guarantee ? heat(no, banner.guarantee.max) : heat(p.pity ?? 0, max);
         const pity =
           p.pity === null
-            ? html`<span class="six-pity"><i class="free"></i>Free</span>`
-            : shown === null
-              ? html`<span class="six-pity"><i style="background:${dot}"></i></span>`
-              : html`<span class="six-pity num"><i style="background:${dot}"></i><b class="six-num">${shown}</b></span>`;
+            ? html`<span class="six-pity">Free</span>`
+            : html`<span class="six-pity num"><i style="background:${dot}"></i><b class="six-num${hit ? ' hit' : ''}">${shown ?? '–'}</b></span>`;
         // Portraits open that operator's or weapon's info page.
         if (g.length === 1) return html`<a class="${cls}" data-banner="${pool}" data-k="${p.itemId}|${p.ts}|${p.seq}" href="${infoHref(p.kind, p.itemId)}" data-tip="${title(p)}" aria-label="${p.name}" ${tintAttrs}${winAttr}><span class="six-art">${itemImg(p.kind, p.itemId, 'six-portrait')}${sixTag(copies.get(p), p.isRateUp)}</span>${pity}</a>`;
         // Its outline: the rate-up's colour around the rate-up, the usual outline around the rest, blending between.
@@ -820,7 +815,7 @@ function bannerSection(b: BannerSummary, ended = false, i = 0): Html {
         <div class="glance-row">
           ${pityStat(b, ended)}
           ${b.rewards
-            ? html`<span class="glance-stat glance-reward" data-tip="${tip(`Next ${b.rewards.nextReward.toLowerCase()}`, [tipRow('Progress', rewardProgress(b)), tipRow('Goal', String(b.rewards.goal))])}" aria-label="${rewardProgress(b)} toward the next ${b.rewards.nextReward.toLowerCase()}">${b.rewards.nextReward === 'Token' ? TOKEN_GLYPH : icon(rewardIcon(b.rewards.nextReward), true)}<b>${fmtInt(b.rewards.progress)}</b><i>/${b.rewards.goal}</i></span>`
+            ? html`<span class="glance-stat glance-reward" data-tip="${tip(`Next ${b.rewards.nextReward.toLowerCase()}`, [tipRow('Progress', rewardProgress(b)), tipRow('Goal', String(b.rewards.goal))])}" aria-label="${rewardProgress(b)} toward the next ${b.rewards.nextReward.toLowerCase()}">${b.rewards.nextReward === 'Token' ? TOKEN_STAT : icon(rewardIcon(b.rewards.nextReward), true)}<b>${fmtInt(b.rewards.progress)}</b><i>/${b.rewards.goal}</i></span>`
             : ''}
         </div>
         ${pityRuler(b, ended)}
@@ -831,6 +826,17 @@ function bannerSection(b: BannerSummary, ended = false, i = 0): Html {
       <span>${open ? 'Collapse' : 'Expand'}</span>${icon('chevron_right')}
     </button>
   </article>`;
+}
+
+/**
+ * A banner's rate-up picture, for the colour of the 6★ strip's portrait ring and
+ * panel, and of the ruler's rate-up markers (`--six-tint`, painted by tint.ts).
+ */
+function sixTintOf(g: AnalyzedPull[]) {
+  const up = g.find((x) => x.isRateUp);
+  const byOperator = g[0].kind === 'char' && /^(?:special|rerun_chr)_/.test(g[0].poolId);
+  const url = up ? (up.kind === 'weap' ? itemIconUrl('weap', up.itemId) : byOperator ? itemIconUrl('char', up.itemId) : bannerArtUrl(up.poolId)) : null;
+  return { up, byOperator, url, known: url ? sixTintFor(url) : null };
 }
 
 /**
@@ -851,6 +857,8 @@ const PIN_MIN_GAP = 10;
 const pinWidth = (n: number) => (n > 1 ? 26 * n + 8 : 30) / 30;
 /** More pins than this on one side of the track switch to compact markers. */
 const MAX_FULL_PINS = 10;
+/** Where the free pulls come in on a Chartered banner (paid pulls so far). */
+const FREE_SPOT = 30;
 /** Basic Headhunting's ruler covers only this many of the latest pulls. */
 const BASIC_WINDOW = 300;
 /** How crowded rows are drawn: thin tick marks off the track, or dots. */
@@ -957,8 +965,8 @@ function pityRuler(b: BannerSummary, ended = false): Html {
       items[below ? 'below' : 'above'].push({
         at: pct(at),
         hi: 100,
-        draw: (left, dx) => html`<div class="ruler-mark ${passed ? 'passed' : 'ahead'}${below ? ' below' : ''}" style="left:${left}%;--dx:${dx}" aria-label="${name}, ${where}" data-tip="${tip(name, [tipNote(rewardInfo(name, b.kind)), tipRow(sets ? 'Set' : 'Pull', String(at)), tipRow('Status', passed ? 'Earned' : ended ? 'Not reached' : at === nextReward ? 'Next' : 'Coming up')])}">
-          <span class="ruler-mark-label">${at}</span><span class="ruler-mark-drop">${name === 'Token' ? TOKEN_GLYPH : icon(rewardIcon(name), true)}</span>
+        draw: (left, dx) => html`<div class="ruler-mark ${passed ? 'passed' : 'ahead'}${below ? ' below' : ''}${name === 'Token' ? ' token' : ''}" style="left:${left}%;--dx:${dx}" aria-label="${name}, ${where}" data-tip="${tip(name, [tipNote(rewardInfo(name, b.kind)), tipRow(sets ? 'Set' : 'Pull', String(at)), tipRow('Status', passed ? 'Earned' : ended ? 'Not reached' : at === nextReward ? 'Next' : 'Coming up')])}">
+          <span class="ruler-mark-label">${at}</span><span class="ruler-mark-drop">${name === 'Token' ? TOKEN_STAR : icon(rewardIcon(name), true)}</span>
         </div>`,
       });
     }
@@ -966,6 +974,24 @@ function pityRuler(b: BannerSummary, ended = false): Html {
 
   // Rate-up copies pin above the track; every other 6★ hangs below it.
   const sixes = b.pulls.filter((p) => p.rarity === 6 && p.bannerPull !== null && posOf(p) > from);
+  // Free 6★ (they have no pull number) get a teardrop of their own with no
+  // pointer, headed "FREE", at the 30-pull spot where the free pulls come in
+  // on Chartered banners (set 3 for Arsenal). It joins the milestones, so
+  // declutter() spreads it from any marker or pin that lands next to it.
+  const freeSixes = b.pulls.filter((p) => p.rarity === 6 && p.bannerPull === null);
+  for (const side of ['above', 'below'] as const) {
+    const g = freeSixes.filter((p) => (side === 'above') === p.isRateUp);
+    if (!g.length) continue;
+    items[side].push({
+      at: pct(sets ? FREE_SPOT / 10 : FREE_SPOT),
+      hi: 100,
+      w: pinWidth(g.length),
+      draw: (left, dx) => html`<div class="ruler-pin ${side} free" style="left:${left}%;--dx:${dx}" data-tip="${g.map((p) => tip(p.name, [tipRow(sets ? 'Set' : 'Pull', 'Free'), tipRow('Pity', 'Free')])).join('')}">
+          <span class="ruler-pin-label">Free</span>
+          <span class="ruler-pin-heads${g.length > 1 ? ' multi' : ''}">${g.map((p) => html`<a href="${infoHref(p.kind, p.itemId)}" aria-label="${p.name} info">${itemImg(p.kind, p.itemId, 'ruler-portrait')}</a>`)}</span>
+        </div>`,
+    });
+  }
   const sideOf = (side: 'above' | 'below', list: AnalyzedPull[]): Html[] => {
     // Heavy pullers can have more 6★ than fit as labelled pins. Past that,
     // draw them as ticks at their true spots (hover one for the details) and
@@ -1005,12 +1031,17 @@ function pityRuler(b: BannerSummary, ended = false): Html {
         at: pct(posOf(g[0])),
         hi: 100,
         w: pinWidth(g.length),
-        // The guarantee's 6★: blue ring and number.
-        draw: (left, dx) => html`<div class="ruler-pin ${side}${g.some((p) => p.outcome === 'guaranteed') ? ' guaranteed' : ''}" style="left:${left}%;--dx:${dx}" data-tip="${g.map(pinTitle).join('')}">
+        // The guarantee's 6★: a normal pin whose number is a pill (.guaranteed).
+        // Rate-up pins (above) take their banner's --six-tint, as the 6★ strip's rings do (painted by tint.ts
+        // once the picture is read); the rest are plain gray.
+        draw: (left, dx) => {
+          const t = side === 'above' ? sixTintOf(g) : null;
+          return html`<div class="ruler-pin ${side}${g.some((p) => p.outcome === 'guaranteed') ? ' guaranteed' : ''}" style="left:${left}%;--dx:${dx}${t?.known ? `;--six-tint:${t.known}` : ''}"${t?.url ? html` data-six-tint="${t.url}" data-six-tint-kind="${g[0].kind === 'weap' ? 'weap' : t.byOperator ? 'op' : 'art'}"` : ''} data-tip="${g.map(pinTitle).join('')}">
           <span class="ruler-pin-label">${posOf(g[0])}</span>
           <span class="ruler-pin-heads${g.length > 1 ? ' multi' : ''}">${g.map((p) => html`<a href="${infoHref(p.kind, p.itemId)}" aria-label="${p.name} info">${itemImg(p.kind, p.itemId, 'ruler-portrait')}</a>`)}</span>
           <span class="ruler-pin-point"></span>
-        </div>`,
+        </div>`;
+        },
       })),
     ].sort((x, y) => x.at - y.at);
     const spots = declutter(all.map((it) => it.at), all.map((it) => it.hi), all.map((it) => it.w ?? 1));

@@ -23,6 +23,7 @@ import { state } from '../../state';
 import { loadWikiFile } from '../../store';
 import { badge, elementIcon, heroGlow, icon, iconOf, itemImg, stars, emptyState } from '../components';
 import { fmtDate, html, raw, type Html } from '../html';
+import { TOKEN_GLYPH } from '../tokenGlyph';
 
 /**
  * Shared pieces of the info pages (operator.ts, weapon.ts): wiki data loading,
@@ -456,7 +457,11 @@ const pityMax = (kind: Kind, poolId: string): number => (kind === 'weap' ? WEAPO
 function copyAt(kind: Kind, x: Acquisition, sixStar: boolean): Html | string {
   const p = x.pull;
   if (x.extra) return 'Not a pull';
-  if (x.reward) return `${x.reward}${p?.bannerPull ? ` · ${kind === 'weap' ? `set ${Math.ceil(p.bannerPull / 10)}` : `pull ${p.bannerPull}`}` : ''}${x.estimated ? ' · estimated' : ''}`;
+  if (x.reward) {
+    const tail = `${p?.bannerPull ? ` · ${kind === 'weap' ? `set ${Math.ceil(p.bannerPull / 10)}` : `pull ${p.bannerPull}`}` : ''}${x.estimated ? ' · estimated' : ''}`;
+    // A Token carries its mark (a light star in a thin 6★-orange ring); an Arsenal rate-up copy is not a Token.
+    return x.reward === 'Token' ? html`<span class="token-word">${TOKEN_GLYPH}Token</span>${tail}` : `${x.reward}${tail}`;
+  }
   if (!p || p.bannerPull === null) return 'Free';
   const n = kind === 'weap' ? Math.ceil(p.bannerPull / 10) : p.bannerPull;
   return html`<span class="pull-no num" title="${kind === 'weap' ? 'Set' : 'Pull'} ${n}">${n}</span>${sixStar && p.pity !== null ? ` · ${p.pity}/${pityMax(kind, x.poolId)}` : ''}`;
